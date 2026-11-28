@@ -22,6 +22,23 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+const capture = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+// 2026-11-28: Liquipedia moved the Upcoming Matches carousel to match-ticker-card.
+test('match-ticker-card layout: bracket names, stage without format, tournament link', async () => {
+  const rows = parseTeamPage(await capture('liquipedia-mibr-2026-11-28'), MIBR_TEAM);
+  expect(rows).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:25:00Z'), teams: ['MIBR', '100 Thieves'],
+  }]);
+  const page = await capture('liquipedia-mibr-2026-11-28');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('match-ticker-card"', 'match-ticker-other"')), MIBR_TEAM)).toThrow('Unrecognized upcoming section');
+});
+test('match-ticker-card tournament page settles a conflicting time', async () => {
+  const pgl = await capture('liquipedia-pgl-singapore-2026-stage-2');
+  const candidates = ['1795847100', '1795850700'].map(ts => ({ matchId: 'x', teams: ['MIBR', '100 Thieves'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, 'PGL/2026/Singapore/Stage_2', candidates).date.toISOString()).toBe('2026-11-28T07:25:00.000Z');
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

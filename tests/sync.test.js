@@ -22,6 +22,23 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+const tickerFixture = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker-card.json', import.meta.url), 'utf8'));
+test('match-ticker-card layout (MIBR 2026-11-28): full team names, stage without format', async () => {
+  const page = await tickerFixture();
+  const [match, ...rest] = parseTeamPage(page, MIBR_TEAM);
+  expect(rest).toEqual([]);
+  expect(match).toEqual({
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:10:00Z'), teams: ['MIBR', '100 Thieves'],
+  });
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('>100 Thieves<', '><')), MIBR_TEAM)).toThrow('Invalid');
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  // The tournament page can settle a conflict listed in either layout.
+  const later = { ...match, date: new Date(+match.date + 3600000) };
+  expect(resolveFromTournament({ parse: { ...page.parse, title: 'PGL/2026/Singapore/Stage 2' } }, 'PGL/2026/Singapore/Stage_2', [later, match])).toBe(match);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

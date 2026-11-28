@@ -22,6 +22,24 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+const tickerFixture = async name => JSON.parse(await readFile(new URL(`fixtures/liquipedia-${name}.json`, import.meta.url), 'utf8'));
+// 2026-11-28: Liquipedia replaced .match-info with .match-ticker-card on team and tournament pages.
+test('ticker-card team page: bracket names, stage without series format', async () => {
+  const page = await tickerFixture('mibr-ticker');
+  expect(parseTeamPage(page, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:00:00Z'), teams: ['MIBR', '100 Thieves'],
+  }]);
+  expect(parseTeamPage(withText(page, t => t.replace(/<div class="team-shortname">100T<\/div><div class="team-bracketname">100 Thieves<\/div><div class="team-name">100 Thieves<\/div>/, 'TBD')), MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('match-ticker-card"', 'changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+});
+test('ticker-card tournament page settles conflicting times', async () => {
+  const pgl = await tickerFixture('pgl-singapore-2026-stage-2');
+  const candidates = ['1795842000', '1795845600'].map(ts => ({ matchId: 'x', teams: ['Ninjas in Pyjamas', 'Nemiga Gaming'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, 'PGL/2026/Singapore/Stage_2', candidates).date.toISOString()).toBe('2026-11-28T05:00:00.000Z');
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

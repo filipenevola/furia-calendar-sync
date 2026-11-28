@@ -64,6 +64,32 @@ test('derby listed by both teams becomes one match on the canonical side', async
   expect(result.matches.map(m => `${m.team} vs ${m.opponent}`)).toEqual(['FURIA vs Legacy', 'MIBR vs BC.Game']);
   expect(result.matches.every(m => m.source === 'liquipedia.net' && m.format === '')).toBe(true);
 });
+// 2026-11-28: the MIBR team page switched to `.match-ticker-card` and every run failed
+// with "Unrecognized upcoming section for MIBR".
+const tickerPage = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+test('match-ticker layout: short names, stage without best-of, same key shape', async () => {
+  const page = await tickerPage();
+  const [match] = parseTeamPage(page, MIBR_TEAM);
+  expect(match).toEqual({
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_2', stage: 'Round 2', teams: ['MIBR', 'Imperial'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_2',
+    competition: 'PGL Major Singapore 2026 - Round 2', date: new Date('2026-11-28T11:30:00Z'), teams: ['MIBR', 'Imperial'],
+  });
+  // Only the best-of changed: still the same fixture.
+  expect(parseTeamPage(withText(page, t => t.replace('Round 2 - Bo1', 'Round 2 - Bo3')), MIBR_TEAM)[0].matchId).toBe(match.matchId);
+  // A placeholder without name variants keeps its label.
+  const tbd = withText(page, t => t.replace(/<a href="\/counterstrike\/Imperial_Esports" title="Imperial Esports"><div class="team-shortname">.*?<\/a>/, 'TBD'));
+  expect(parseTeamPage(tbd, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replace('data-timestamp="1795865400"', 'data-timestamp="TBD"')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+});
+test('tournament pages in the ticker layout still settle a conflict', async () => {
+  const page = await tickerPage();
+  const tournament = { parse: { ...page.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  const candidates = ['1795865400', '1795869000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Imperial'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(tournament, 'PGL/2026/Singapore/Stage_2', candidates).date.toISOString()).toBe('2026-11-28T11:30:00.000Z');
+});
 const BLAST = 'BLAST/Rivals/2026/Fall';
 const blastPage = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-blast-rivals-2026-fall.json', import.meta.url), 'utf8'));
 // 2026-10-23: the cached FURIA page kept the old derby time; Legacy and the tournament had the new one.

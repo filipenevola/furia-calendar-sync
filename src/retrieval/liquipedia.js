@@ -47,6 +47,29 @@ export function fixtureKey({ tournamentPath, stage, teams }) {
   return createHash('sha256').update(`${tournamentPath}|${stage}|${names}`).digest('hex').slice(0, 20);
 }
 
+// Liquipedia renders upcoming matches in two layouts. Until 2026-11 every page used
+// `.match-info` cards; team pages now use `.match-ticker-card` (stage and best-of
+// share one header, and each name holds short/bracket/full variants). Both read into
+// the same fields, short names included, so fixture keys and titles stay stable.
+const CARD = '.match-info, .match-ticker-card';
+function teamName($, el) {
+  const short = $(el).find('.team-shortname');
+  return clean((short.length ? short.first() : $(el)).text());
+}
+function readCard($, el) {
+  const card = $(el);
+  const ticker = card.is('.match-ticker-card');
+  const tournament = card.find(ticker ? '.match-ticker-card-tournament-name a' : '.match-info-tournament-name a').first();
+  const stage = ticker
+    ? clean(card.find('.match-ticker-card__header > div').first().text()).replace(/(?:^|\s*-\s*)Bo\d+$/i, '')
+    : clean(card.find('.match-info-stage').text());
+  return {
+    timestamp: card.find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp'),
+    tournamentPath: tournament.attr('href'), tournamentName: clean(tournament.text()), stage,
+    teams: card.find(ticker ? '.match-ticker-card__opponent .name' : '.match-info-opponent-row .name').toArray().map(n => teamName($, n)),
+  };
+}
+
 export function parseTeamPage(payload, team) {
   const page = payload?.parse;
   if (!page || page.title !== team.page || typeof page.text !== 'string') {
@@ -57,18 +80,14 @@ export function parseTeamPage(payload, team) {
   // Liquipedia omits the section when a team has nothing scheduled.
   const heading = $('h2#Upcoming_Matches');
   if (!heading.length) return [];
-  const items = heading.parent().nextAll().find('.carousel-item .match-info');
+  const items = heading.parent().nextAll().find(`.carousel-item :is(${CARD})`);
   if (!items.length) throw new Error(`Unrecognized upcoming section for ${team.name}`);
   return items.toArray().map(el => {
-    const item = $(el);
-    const date = parseTimestamp(item.find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp'));
-    const tournament = item.find('.match-info-tournament-name a').first();
-    const tournamentPath = tournament.attr('href');
-    const stage = clean(item.find('.match-info-stage').text());
-    const competition = [clean(tournament.text()), stage].filter(Boolean).join(' - ');
+    const { timestamp, tournamentPath, tournamentName, stage, teams } = readCard($, el);
+    const date = parseTimestamp(timestamp);
+    const competition = [tournamentName, stage].filter(Boolean).join(' - ');
     if (!tournamentPath?.startsWith('/counterstrike/') || !competition) throw new Error(`Missing tournament for ${team.name} at ${date.toISOString()}`);
     // Opponents without a page (TBD, bracket placeholders) keep their exact label.
-    const teams = item.find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()));
     if (teams.length !== 2 || teams.some(t => !t) || !teams.includes(team.name)) {
       throw new Error(`Invalid Liquipedia match for ${team.name} at ${date.toISOString()}`);
     }
@@ -86,10 +105,10 @@ export function resolveFromTournament(payload, pagePath, candidates) {
   }
   const $ = load(page.text);
   const teams = candidates[0].teams.map(t => t.toLowerCase()).sort().join('|');
-  const listed = new Set($('.match-info').toArray().filter(el => {
-    const names = $(el).find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()).toLowerCase());
+  const listed = new Set($(CARD).toArray().map(el => readCard($, el)).filter(card => {
+    const names = card.teams.map(t => t.toLowerCase());
     return names.length === 2 && names.sort().join('|') === teams;
-  }).map(el => $(el).find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp')));
+  }).map(card => card.timestamp));
   const confirmed = candidates.filter(c => listed.has(String(c.date.getTime() / 1000)));
   if (confirmed.length !== 1) throw new Error(`Conflicting Liquipedia team pages for ${candidates[0].matchId}; tournament page did not settle it`);
   return confirmed[0];

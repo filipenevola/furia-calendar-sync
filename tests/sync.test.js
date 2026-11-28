@@ -101,6 +101,25 @@ test('a tournament page that confirms neither or both times still fails closed',
   expect(() => resolveFromTournament(blast, 'Other/Page', candidates)).toThrow('identity');
   await expect(sync({ retrieve: () => fetchMatches({ now, sleep: noSleep, fetchTeam: async team => team.page === BLAST ? withText(blast, t => t.replaceAll('1794366000', '1794370000')) : staleDerbyPages()(team) }) })).rejects.toThrow('Conflicting');
 });
+// 2026-11-28: Liquipedia moved MIBR's page and the PGL Major page to match-ticker cards.
+const tickerFixture = async name => JSON.parse(await readFile(new URL(`fixtures/liquipedia-${name}.json`, import.meta.url), 'utf8'));
+test('match-ticker card layout parses like the match-info layout', async () => {
+  const page = await tickerFixture('mibr-2026-11-28');
+  expect(parseTeamPage(page, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:00:00Z'), teams: ['MIBR', '100 Thieves'],
+  }]);
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('>100 Thieves<', '><')), MIBR_TEAM)).toThrow('Invalid');
+  expect(parseTeamPage(withText(page, t => t.replace(/<div class="team-shortname">100T<\/div>.*?<div class="team-name">100 Thieves<\/div>/, 'TBD')), MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+});
+test('a match-ticker tournament page settles a conflict', async () => {
+  const pgl = await tickerFixture('pgl-2026-singapore-stage-2');
+  const candidates = ['1795845600', '1795849200'].map(ts => ({ matchId: 'x', teams: ['Natus Vincere', 'PVISION'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, 'PGL/2026/Singapore/Stage_2', candidates).date.toISOString()).toBe('2026-11-28T07:00:00.000Z');
+});
 test('team pages respect the Liquipedia parse rate limit', async () => {
   const sleeps = [];
   await fetchMatches({ now, sleep: async ms => { sleeps.push(ms); }, fetchTeam: fixturePages });

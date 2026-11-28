@@ -101,6 +101,26 @@ test('a tournament page that confirms neither or both times still fails closed',
   expect(() => resolveFromTournament(blast, 'Other/Page', candidates)).toThrow('identity');
   await expect(sync({ retrieve: () => fetchMatches({ now, sleep: noSleep, fetchTeam: async team => team.page === BLAST ? withText(blast, t => t.replaceAll('1794366000', '1794370000')) : staleDerbyPages()(team) }) })).rejects.toThrow('Conflicting');
 });
+const readJson = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+test('2026-11-28 ticker-card layout: bracket names, stage without format, same key and resolver', async () => {
+  const page = await readJson('liquipedia-mibr-ticker-card');
+  const [match] = parseTeamPage(page, MIBR_TEAM);
+  expect(match).toEqual({
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:00:00Z'), teams: ['MIBR', '100 Thieves'],
+  });
+  // A Bo1 -> Bo3 change is not a different fixture.
+  expect(parseTeamPage(withText(page, t => t.replace('Round 1 - Bo1', 'Round 1 - Bo3')), MIBR_TEAM)[0].matchId).toBe(match.matchId);
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('1795849200', 'TBD')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('match-ticker-card"', 'changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  const PGL = 'PGL/2026/Singapore/Stage_2';
+  const pgl = await readJson('liquipedia-pgl-singapore-2026-stage-2');
+  const candidates = ['1795842000', '1795845600'].map(ts => ({ matchId: 'x', teams: ['Astralis', 'Imperial Esports'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, PGL, candidates).date.toISOString()).toBe('2026-11-28T05:00:00.000Z');
+  expect(() => resolveFromTournament(pgl, PGL, candidates.map(c => ({ ...c, teams: ['Astralis', 'MIBR'] })))).toThrow('did not settle');
+});
 test('team pages respect the Liquipedia parse rate limit', async () => {
   const sleeps = [];
   await fetchMatches({ now, sleep: async ms => { sleeps.push(ms); }, fetchTeam: fixturePages });

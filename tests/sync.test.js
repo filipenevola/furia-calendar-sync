@@ -22,6 +22,21 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+test('match-ticker card layout: short names, stage without series length', async () => {
+  const ticker = JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+  expect(parseTeamPage(ticker, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_2', stage: 'Round 2', teams: ['MIBR', 'Imperial'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_2',
+    competition: 'PGL Major Singapore 2026 - Round 2', date: new Date('2026-11-28T11:30:00Z'), teams: ['MIBR', 'Imperial'],
+  }]);
+  expect(() => parseTeamPage(withText(ticker, t => t.replaceAll('match-ticker-card"', 'changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(ticker, t => t.replaceAll('>MIBR<', '><')), MIBR_TEAM)).toThrow('Invalid');
+  const [match] = parseTeamPage(ticker, MIBR_TEAM);
+  const page = 'PGL/2026/Singapore/Stage_2';
+  const tournament = { parse: { ...ticker.parse, title: page.replace(/_/g, ' ') } };
+  expect(resolveFromTournament(tournament, page, [match, { ...match, date: new Date(+match.date + 3600000) }])).toBe(match);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

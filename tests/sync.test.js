@@ -101,6 +101,28 @@ test('a tournament page that confirms neither or both times still fails closed',
   expect(() => resolveFromTournament(blast, 'Other/Page', candidates)).toThrow('identity');
   await expect(sync({ retrieve: () => fetchMatches({ now, sleep: noSleep, fetchTeam: async team => team.page === BLAST ? withText(blast, t => t.replaceAll('1794366000', '1794370000')) : staleDerbyPages()(team) }) })).rejects.toThrow('Conflicting');
 });
+// 2026-11-28: Liquipedia replaced .match-info with .match-ticker-card on the MIBR team
+// page and on tournament pages ("Unrecognized upcoming section for MIBR").
+const capture = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+const PGL = 'PGL/2026/Singapore/Stage_2';
+test('match ticker cards: bracket names, tournament and stage without series length', async () => {
+  const page = await capture('liquipedia-mibr-ticker');
+  const mibr = parseTeamPage(page, MIBR_TEAM);
+  expect(mibr).toEqual([{
+    matchId: fixtureKey({ tournamentPath: `/counterstrike/${PGL}#Round_3`, stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: `https://liquipedia.net/counterstrike/${PGL}#Round_3`, competition: 'PGL Major Singapore 2026 - Round 3',
+    date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  }]);
+  const bo3 = withText(page, t => t.replace('Round 3 - Bo1', 'Round 3 - Bo3'));
+  expect(parseTeamPage(bo3, MIBR_TEAM)[0].matchId).toBe(mibr[0].matchId);
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+});
+test('a tournament page with match ticker cards settles conflicting times', async () => {
+  const pgl = await capture('liquipedia-pgl-singapore-2026-stage-2');
+  const candidates = ['1795928400', '1795932000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Ninjas in Pyjamas'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, PGL, candidates).date.toISOString()).toBe('2026-11-29T06:00:00.000Z');
+  expect(() => resolveFromTournament(pgl, PGL, candidates.map(c => ({ ...c, teams: ['MIBR', 'FURIA'] })))).toThrow('did not settle');
+});
 test('team pages respect the Liquipedia parse rate limit', async () => {
   const sleeps = [];
   await fetchMatches({ now, sleep: async ms => { sleeps.push(ms); }, fetchTeam: fixturePages });

@@ -17,6 +17,23 @@ export const PARSE_INTERVAL_MS = 31000;
 export const BLOCK_RETRY_DELAY_MS = 60000;
 const clean = value => value.replace(/\s+/g, ' ').trim();
 
+// Two match markups. The 2026-10 ".match-info" rows were replaced by
+// ".match-ticker-card" cards (seen 2026-11-28 on team and tournament pages).
+// Accept both so a partial rollout or rollback is not a failed run.
+const MATCH = '.match-info, .match-ticker-card';
+const TOURNAMENT = '.match-info-tournament-name a, .match-ticker-card-tournament-name a';
+const OPPONENT_NAME = '.match-info-opponent-row .name, .match-ticker-card__opponent .name';
+const timestampOf = ($, el) => $(el).find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp');
+// Cards hold short, bracket and full names together; the short name is what the old
+// rows showed and what existing Calendar titles use, so event adoption keeps working.
+const opponentNames = ($, el) => $(el).find(OPPONENT_NAME).toArray().map(n => {
+  const short = $(n).find('.team-shortname').first();
+  return clean((short.length ? short : $(n)).text());
+});
+// Card header is "Round 2 - Bo1"; the series length is not part of the stage.
+const stageOf = item => clean(item.find('.match-info-stage').text())
+  || clean(item.find('.match-ticker-card__header > div').first().text()).replace(/\s*-\s*Bo\d+$/i, '');
+
 // A rate limit or block is not data: callers skip the run with no Calendar access.
 export class SourceBlockedError extends Error {
   constructor(message) {
@@ -57,18 +74,18 @@ export function parseTeamPage(payload, team) {
   // Liquipedia omits the section when a team has nothing scheduled.
   const heading = $('h2#Upcoming_Matches');
   if (!heading.length) return [];
-  const items = heading.parent().nextAll().find('.carousel-item .match-info');
+  const items = heading.parent().nextAll().find(`.carousel-item :is(${MATCH})`);
   if (!items.length) throw new Error(`Unrecognized upcoming section for ${team.name}`);
   return items.toArray().map(el => {
     const item = $(el);
-    const date = parseTimestamp(item.find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp'));
-    const tournament = item.find('.match-info-tournament-name a').first();
+    const date = parseTimestamp(timestampOf($, el));
+    const tournament = item.find(TOURNAMENT).first();
     const tournamentPath = tournament.attr('href');
-    const stage = clean(item.find('.match-info-stage').text());
+    const stage = stageOf(item);
     const competition = [clean(tournament.text()), stage].filter(Boolean).join(' - ');
     if (!tournamentPath?.startsWith('/counterstrike/') || !competition) throw new Error(`Missing tournament for ${team.name} at ${date.toISOString()}`);
     // Opponents without a page (TBD, bracket placeholders) keep their exact label.
-    const teams = item.find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()));
+    const teams = opponentNames($, el);
     if (teams.length !== 2 || teams.some(t => !t) || !teams.includes(team.name)) {
       throw new Error(`Invalid Liquipedia match for ${team.name} at ${date.toISOString()}`);
     }
@@ -86,10 +103,10 @@ export function resolveFromTournament(payload, pagePath, candidates) {
   }
   const $ = load(page.text);
   const teams = candidates[0].teams.map(t => t.toLowerCase()).sort().join('|');
-  const listed = new Set($('.match-info').toArray().filter(el => {
-    const names = $(el).find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()).toLowerCase());
+  const listed = new Set($(MATCH).toArray().filter(el => {
+    const names = opponentNames($, el).map(n => n.toLowerCase());
     return names.length === 2 && names.sort().join('|') === teams;
-  }).map(el => $(el).find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp')));
+  }).map(el => timestampOf($, el)));
   const confirmed = candidates.filter(c => listed.has(String(c.date.getTime() / 1000)));
   if (confirmed.length !== 1) throw new Error(`Conflicting Liquipedia team pages for ${candidates[0].matchId}; tournament page did not settle it`);
   return confirmed[0];

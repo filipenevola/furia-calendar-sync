@@ -327,3 +327,22 @@ test('adopted HLTV event is rewritten with the Liquipedia key; the next run is a
   expect((await syncMatchesToCalendar([example], { calendar })).migrated).toBe(0);
   expect(inserts).toBe(0); expect(items).toHaveLength(1);
 });
+const namedFixture = async name => JSON.parse(await readFile(new URL(`fixtures/liquipedia-${name}.json`, import.meta.url), 'utf8'));
+test('2026-11-28 match-ticker-card layout: full team names, stage without format', async () => {
+  const ticker = await namedFixture('mibr-ticker');
+  const [match] = parseTeamPage(ticker, MIBR_TEAM);
+  expect(match).toEqual({
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_3', stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_3',
+    competition: 'PGL Major Singapore 2026 - Round 3', date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  });
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(ticker, t => t.replaceAll('1795932000', 'TBD')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(ticker, t => t.replaceAll('<div class="team-name">MIBR</div>', '')), MIBR_TEAM)).toThrow('Invalid');
+});
+test('a match-ticker-card tournament page settles a conflict', async () => {
+  const pgl = await namedFixture('pgl-singapore-2026-stage-2');
+  const candidates = ['1795928400', '1795932000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Ninjas in Pyjamas'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, 'PGL/2026/Singapore/Stage_2', candidates).date.toISOString()).toBe('2026-11-29T06:00:00.000Z');
+});

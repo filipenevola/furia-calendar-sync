@@ -17,10 +17,36 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const [furia, legacy] = await Promise.all(TEAMS.slice(0, 2).map(async t => parseTeamPage(await fixture(t), t)));
   expect(furia).toEqual([{
     matchId: legacy[0].matchId, url: 'https://liquipedia.net/counterstrike/Thunderpick/World_Championship/2026#Group_B',
-    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'],
+    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", format: '', date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'],
   }]);
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
+});
+const fixtureFile = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+test('match ticker cards (2026-11-28 layout): stage, best-of and full team names', async () => {
+  const mibr = parseTeamPage(await fixtureFile('liquipedia-mibr-ticker'), MIBR_TEAM);
+  expect(mibr).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_3', stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_3',
+    competition: 'PGL Major Singapore 2026 - Round 3', format: 'MD1', date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  }]);
+  const [match] = (await fetchMatches({ now, sleep: noSleep, fetchTeam: async team => team.page === 'MIBR' ? fixtureFile('liquipedia-mibr-ticker') : withText(await fixture(team), t => t.slice(0, t.indexOf('<div class="mw-heading')) + '</div>') })).matches;
+  expect(match).toMatchObject({ team: 'MIBR', opponent: 'Ninjas in Pyjamas', format: 'MD1' });
+  expect(matchToCalendarEvent({ ...match, matchId: match.matchId }).summary).toBe('🎮 MIBR vs Ninjas in Pyjamas (MD1)');
+});
+test('match ticker cards fail closed on missing tournament, timestamp or opponent', async () => {
+  const mibr = await fixtureFile('liquipedia-mibr-ticker');
+  expect(() => parseTeamPage(withText(mibr, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(mibr, t => t.replaceAll('1795932000', 'TBD')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(mibr, t => t.replace('class="match-ticker-card__opponent"', 'class="changed"')), MIBR_TEAM)).toThrow('Invalid');
+  expect(() => parseTeamPage(withText(mibr, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+});
+test('a ticker-card tournament page settles a conflict', async () => {
+  const PGL = 'PGL/2026/Singapore/Stage_2';
+  const pgl = await fixtureFile('liquipedia-pgl-singapore-2026-stage-2');
+  const candidates = ['1795928400', '1795932000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Ninjas in Pyjamas'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, PGL, candidates).date.toISOString()).toBe('2026-11-29T06:00:00.000Z');
+  expect(() => resolveFromTournament(pgl, PGL, candidates.map(c => ({ ...c, teams: ['MIBR', 'FURIA'] })))).toThrow('did not settle');
 });
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');

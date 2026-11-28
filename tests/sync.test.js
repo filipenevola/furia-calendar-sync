@@ -22,6 +22,29 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+// 2026-11-28: Liquipedia switched team pages to .match-ticker-card markup.
+const tickerPage = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+test('ticker-card layout: bracket names, stage without format, same key shape', async () => {
+  const page = await tickerPage();
+  expect(parseTeamPage(page, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_3', stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_3',
+    competition: 'PGL Major Singapore 2026 - Round 3', date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  }]);
+  // A format change (Bo1 -> Bo3) must not re-key the fixture.
+  expect(parseTeamPage(withText(page, t => t.replace('Round 3 - Bo1', 'Round 3 - Bo3')), MIBR_TEAM)[0].matchId).toBe(parseTeamPage(page, MIBR_TEAM)[0].matchId);
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('1795932000', 'TBD')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('<div class="team-bracketname">MIBR</div>', '').replaceAll('>MIBR<', '><')), MIBR_TEAM)).toThrow('Invalid');
+  // A placeholder opponent without team-name parts keeps its plain label.
+  const tbd = withText(page, t => t.replace(/(<a href="\/counterstrike\/Ninjas_in_Pyjamas" title="Ninjas in Pyjamas">)<div class="team-shortname">.*?<\/a><\/span><\/div>/, '$1TBD</a></span></div>'));
+  expect(parseTeamPage(tbd, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  // The tournament page resolver reads the same card layout.
+  const candidate = parseTeamPage(page, MIBR_TEAM)[0];
+  const asTournament = { parse: { ...page.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  expect(resolveFromTournament(asTournament, 'PGL/2026/Singapore/Stage_2', [candidate, { ...candidate, date: new Date(+candidate.date - 3600000) }])).toBe(candidate);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

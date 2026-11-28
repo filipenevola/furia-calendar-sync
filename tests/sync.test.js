@@ -44,6 +44,21 @@ test('wrong page, missing infobox or broken match fail closed', async () => {
   expect(() => parseTeamPage(withText(furia, t => t.replace('match-info-tournament-name', 'changed')), TEAMS[0])).toThrow('tournament');
   expect(() => parseTeamPage(withText(furia, t => t.replaceAll('>Legacy<', '><')), TEAMS[0])).toThrow('Invalid');
 });
+test('ticker-card layout (2026-11-28): MIBR team page and tournament page both parse', async () => {
+  const load = name => readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8').then(JSON.parse);
+  const [page, pgl] = await Promise.all([load('liquipedia-mibr-ticker-card'), load('liquipedia-pgl-singapore-2026-stage-2')]);
+  const [mibr] = parseTeamPage(page, MIBR_TEAM);
+  expect(mibr).toEqual({
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:00:00Z'), teams: ['MIBR', '100 Thieves'],
+  });
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('>100 Thieves<', '><').replace('>100T<', '><')), MIBR_TEAM)).toThrow('Invalid');
+  const stale = { ...mibr, date: new Date('2026-11-28T06:00:00Z') };
+  expect(resolveFromTournament(pgl, 'PGL/2026/Singapore/Stage_2', [stale, mibr])).toBe(mibr);
+});
 test('no upcoming section is an empty schedule; placeholders keep their label', async () => {
   const furia = await fixture(TEAMS[0]);
   expect(parseTeamPage(withText(furia, t => t.slice(0, t.indexOf('<div class="mw-heading')) + '</div>'), TEAMS[0])).toEqual([]);

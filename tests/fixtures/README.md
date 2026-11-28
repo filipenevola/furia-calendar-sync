@@ -10,3 +10,10 @@ Group B winners match); MIBR lists MIBR vs BC.Game (Stake Pulse Beat III).
 page, captured 2026-10-23 and trimmed to its upcoming-match carousel. It lists
 Legacy vs FURIA (Group A opening match) at 1794366000 (2026-11-11 03:00Z), while
 the cached FURIA team page still showed 1794362400 (02:00Z).
+
+`liquipedia-mibr-ticker-card.json` and `liquipedia-pgl-singapore-2026-stage-2.json`
+were captured 2026-11-28, after Liquipedia replaced the `.match-info` cards with
+`.match-ticker-card` on team and tournament pages. Each is trimmed to the Upcoming
+Matches ticker (plus the infobox marker for the team page), with images removed.
+MIBR lists MIBR vs 100 Thieves (PGL Major Singapore 2026, Stage 2 Round 1, Bo1)
+at 1795849200 (2026-11-28 07:00Z).

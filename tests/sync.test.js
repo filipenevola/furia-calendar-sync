@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { readFile } from 'node:fs/promises';
-import { TEAMS, BLOCK_RETRY_DELAY_MS, PARSE_INTERVAL_MS, USER_AGENT, parseTeamPage, parseTimestamp, fixtureKey, fetchPage, fetchMatches, resolveFromTournament, SourceBlockedError } from '../src/retrieval/liquipedia.js';
+import { TEAMS, BLOCK_RETRY_DELAY_MS, PARSE_INTERVAL_MS, USER_AGENT, parseTeamPage, parseTimestamp, fixtureKey, fetchPage, fetchMatches, resolveFromTournament, referenceToMatch, SourceBlockedError } from '../src/retrieval/liquipedia.js';
 import { processMatches, getMatchUniqueKey } from '../src/processing.js';
 import { matchToCalendarEvent, parseCredentials, planCalendarSync, getExistingEvents, syncMatchesToCalendar, summaryTeams } from '../src/calendar.js';
 import { decodeCalendarId } from '../src/config.js';
@@ -17,7 +17,7 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const [furia, legacy] = await Promise.all(TEAMS.slice(0, 2).map(async t => parseTeamPage(await fixture(t), t)));
   expect(furia).toEqual([{
     matchId: legacy[0].matchId, url: 'https://liquipedia.net/counterstrike/Thunderpick/World_Championship/2026#Group_B',
-    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'],
+    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", format: '', date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'],
   }]);
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
@@ -56,6 +56,29 @@ test('same match deduplicates but rematches in same competition remain separate'
   expect(getMatchUniqueKey(example)).toBe(getMatchUniqueKey({ ...example, date: new Date('2027-01-01') }));
   expect(() => getMatchUniqueKey({ ...example, source: 'hltv.org' })).toThrow('identity');
   expect(() => processMatches([example, { ...example, date: new Date(+example.date + 60000) }], now)).toThrow();
+});
+// 2026-11-28: Liquipedia moved MIBR and tournament pages to .match-ticker-card, which
+// holds short/bracket/full names in one .name and "<stage> - Bo<n>" in the header.
+const tickerPage = async name => JSON.parse(await readFile(new URL(`fixtures/liquipedia-${name}.json`, import.meta.url), 'utf8'));
+const PGL = 'PGL/2026/Singapore/Stage_2';
+test('ticker-card team page: bracket names, stage without best-of, format from best-of', async () => {
+  const page = await tickerPage('mibr-ticker');
+  const [mibr] = parseTeamPage(page, MIBR_TEAM);
+  expect(mibr).toEqual({
+    matchId: fixtureKey({ tournamentPath: `/counterstrike/${PGL}#Round_3`, stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: `https://liquipedia.net/counterstrike/${PGL}#Round_3`, competition: 'PGL Major Singapore 2026 - Round 3',
+    format: 'MD1', date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  });
+  expect(referenceToMatch(mibr)).toMatchObject({ team: 'MIBR', opponent: 'Ninjas in Pyjamas', format: 'MD1' });
+  const tbd = withText(page, t => t.replace(/<a href="\/counterstrike\/Ninjas_in_Pyjamas" title="Ninjas in Pyjamas"><div.*?<\/a>/, 'TBD'));
+  expect(parseTeamPage(tbd, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+});
+test('ticker-card tournament page settles conflicting team pages', async () => {
+  const pgl = await tickerPage('pgl-singapore-2026-stage-2');
+  const candidates = ['1795928400', '1795932000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Ninjas in Pyjamas'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, PGL, candidates).date.toISOString()).toBe('2026-11-29T06:00:00.000Z');
+  expect(() => resolveFromTournament(pgl, PGL, candidates.map(c => ({ ...c, teams: ['MIBR', 'NIP'] })))).toThrow('did not settle');
 });
 const fixturePages = async team => fixture(team);
 test('derby listed by both teams becomes one match on the canonical side', async () => {

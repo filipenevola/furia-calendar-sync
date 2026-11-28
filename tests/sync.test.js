@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { readFile } from 'node:fs/promises';
-import { TEAMS, BLOCK_RETRY_DELAY_MS, PARSE_INTERVAL_MS, USER_AGENT, parseTeamPage, parseTimestamp, fixtureKey, fetchPage, fetchMatches, resolveFromTournament, SourceBlockedError } from '../src/retrieval/liquipedia.js';
+import { TEAMS, BLOCK_RETRY_DELAY_MS, PARSE_INTERVAL_MS, USER_AGENT, parseTeamPage, parseTimestamp, fixtureKey, fetchPage, fetchMatches, resolveFromTournament, referenceToMatch, SourceBlockedError } from '../src/retrieval/liquipedia.js';
 import { processMatches, getMatchUniqueKey } from '../src/processing.js';
 import { matchToCalendarEvent, parseCredentials, planCalendarSync, getExistingEvents, syncMatchesToCalendar, summaryTeams } from '../src/calendar.js';
 import { decodeCalendarId } from '../src/config.js';
@@ -17,10 +17,27 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const [furia, legacy] = await Promise.all(TEAMS.slice(0, 2).map(async t => parseTeamPage(await fixture(t), t)));
   expect(furia).toEqual([{
     matchId: legacy[0].matchId, url: 'https://liquipedia.net/counterstrike/Thunderpick/World_Championship/2026#Group_B',
-    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'],
+    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'], format: '',
   }]);
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
+});
+// 2026-11-28: Liquipedia moved team-page upcoming matches to the .match-ticker-card layout.
+const pageFixture = async name => JSON.parse(await readFile(new URL(`fixtures/liquipedia-${name}.json`, import.meta.url), 'utf8'));
+test('ticker layout: stage, Bo format and bracket names', async () => {
+  const ticker = await pageFixture('mibr-ticker');
+  const [match] = parseTeamPage(ticker, MIBR_TEAM);
+  expect(match).toEqual({
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:25:00Z'), teams: ['MIBR', '100 Thieves'], format: 'MD1',
+  });
+  expect(referenceToMatch(match)).toMatchObject({ team: 'MIBR', opponent: '100 Thieves', format: 'MD1' });
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  // A conflict on the new layout is settled from the tournament's ticker too.
+  const stale = { ...match, date: new Date('2026-11-28T08:25:00Z') };
+  expect(resolveFromTournament(await pageFixture('pgl-singapore-2026-stage-2'), 'PGL/2026/Singapore/Stage_2', [stale, match])).toBe(match);
 });
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');

@@ -22,6 +22,22 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+test('ticker-card layout (MIBR, 2026-11-28): bracket names, stage without best-of', async () => {
+  const page = JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker-card.json', import.meta.url), 'utf8'));
+  expect(parseTeamPage(page, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_3', stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_3',
+    competition: 'PGL Major Singapore 2026 - Round 3', date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  }]);
+});
+test('tournament page in the ticker-card layout settles a conflict', async () => {
+  const page = JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker-card.json', import.meta.url), 'utf8'));
+  const path = 'PGL/2026/Singapore/Stage_2';
+  const payload = { parse: { ...page.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  const [current] = parseTeamPage(page, MIBR_TEAM);
+  const stale = { ...current, date: new Date(+current.date - 3600000) };
+  expect(resolveFromTournament(payload, path, [stale, current])).toBe(current);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

@@ -57,6 +57,25 @@ test('same match deduplicates but rematches in same competition remain separate'
   expect(() => getMatchUniqueKey({ ...example, source: 'hltv.org' })).toThrow('identity');
   expect(() => processMatches([example, { ...example, date: new Date(+example.date + 60000) }], now)).toThrow();
 });
+const tickerPage = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+test('match-ticker-card layout (2026-11-28) parses team, tournament, stage and opponent', async () => {
+  const ticker = await tickerPage();
+  expect(parseTeamPage(ticker, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_1', stage: 'Round 1', teams: ['MIBR', '100 Thieves'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_1',
+    competition: 'PGL Major Singapore 2026 - Round 1', date: new Date('2026-11-28T07:00:00Z'), teams: ['MIBR', '100 Thieves'],
+  }]);
+  // Placeholder opponents without a team template keep their exact label.
+  const tbd = withText(ticker, t => t.replace(/<span class="name team-name-dynamic"([^>]*)><a href="\/counterstrike\/100_Thieves"[\s\S]*?<\/a><\/span>/, '<span class="name"$1>TBD</span>'));
+  expect(parseTeamPage(tbd, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  // Tournament pages use the same cards to settle conflicting team pages.
+  const page = 'PGL/2026/Singapore/Stage_2';
+  const tournament = { parse: { ...ticker.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  const candidates = ['1795849200', '1795852800'].map(ts => ({ matchId: 'x', teams: ['MIBR', '100 Thieves'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(tournament, page, candidates).date.toISOString()).toBe('2026-11-28T07:00:00.000Z');
+});
 const fixturePages = async team => fixture(team);
 test('derby listed by both teams becomes one match on the canonical side', async () => {
   const result = await fetchMatches({ now: new Date('2026-10-15T00:00:00Z'), sleep: noSleep, fetchTeam: fixturePages });

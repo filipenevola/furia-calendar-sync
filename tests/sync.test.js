@@ -49,6 +49,22 @@ test('no upcoming section is an empty schedule; placeholders keep their label', 
   expect(parseTeamPage(withText(furia, t => t.slice(0, t.indexOf('<div class="mw-heading')) + '</div>'), TEAMS[0])).toEqual([]);
   expect(parseTeamPage(withText(furia, t => t.replaceAll('>Legacy<', '>TBD<')), TEAMS[0])[0].teams).toEqual(['FURIA', 'TBD']);
 });
+// 2026-11-29: Liquipedia moved MIBR's upcoming carousel to .match-ticker-card cards.
+test('ticker-card layout: bracket team names, header stage without format, same identity rules', async () => {
+  const ticker = JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+  expect(parseTeamPage(ticker, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_4', stage: 'Round 4', teams: ['MIBR', 'Team Liquid'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_4',
+    competition: 'PGL Major Singapore 2026 - Round 4', date: new Date('2026-11-30T06:00:00Z'), teams: ['MIBR', 'Team Liquid'],
+  }]);
+  expect(() => parseTeamPage(withText(ticker, t => t.replaceAll('1796018400', 'TBD')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  const tbd = withText(ticker, t => t.replace(/<a href="\/counterstrike\/Team_Liquid" title="Team Liquid"><div class="team-shortname">[\s\S]*?<\/a>/, 'TBD'));
+  expect(parseTeamPage(tbd, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  const candidates = ['1796014800', '1796018400'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Team Liquid'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(ticker, 'MIBR', candidates).date.toISOString()).toBe('2026-11-30T06:00:00.000Z');
+});
 test('same match deduplicates but rematches in same competition remain separate', () => {
   expect(processMatches([example, { ...example }, { ...example, matchId: fixtureKey({ tournamentPath: 'x', stage: '', teams: ['MIBR', '9z'] }) }], now)).toHaveLength(2);
   expect(processMatches([{ ...example, date: now }], now)).toHaveLength(0);

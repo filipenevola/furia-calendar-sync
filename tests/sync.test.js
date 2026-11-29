@@ -22,6 +22,23 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+const namedFixture = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+const PGL = 'PGL/2026/Singapore/Stage_2';
+// 2026-11-29: Liquipedia moved the MIBR page and tournament pages to .match-ticker-card.
+test('ticker card layout: bracket names, stage without series length, tournament link', async () => {
+  const mibr = parseTeamPage(await namedFixture('liquipedia-mibr-ticker'), MIBR_TEAM);
+  expect(mibr).toEqual([{
+    matchId: fixtureKey({ tournamentPath: `/counterstrike/${PGL}#Round_3`, stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: `https://liquipedia.net/counterstrike/${PGL}#Round_3`, competition: 'PGL Major Singapore 2026 - Round 3',
+    date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  }]);
+  const page = await namedFixture('liquipedia-mibr-ticker');
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  const tournament = await namedFixture('liquipedia-pgl-singapore-2026-stage-2');
+  const candidates = ['1795928400', '1795932000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Ninjas in Pyjamas'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(tournament, PGL, candidates).date.toISOString()).toBe('2026-11-29T06:00:00.000Z');
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

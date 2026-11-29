@@ -17,7 +17,7 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const [furia, legacy] = await Promise.all(TEAMS.slice(0, 2).map(async t => parseTeamPage(await fixture(t), t)));
   expect(furia).toEqual([{
     matchId: legacy[0].matchId, url: 'https://liquipedia.net/counterstrike/Thunderpick/World_Championship/2026#Group_B',
-    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'],
+    competition: "Thunderpick World Champ. '26 - Group B - Winners Match", format: '', date: new Date('2026-10-15T16:00:00Z'), teams: ['FURIA', 'Legacy'],
   }]);
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
@@ -48,6 +48,25 @@ test('no upcoming section is an empty schedule; placeholders keep their label', 
   const furia = await fixture(TEAMS[0]);
   expect(parseTeamPage(withText(furia, t => t.slice(0, t.indexOf('<div class="mw-heading')) + '</div>'), TEAMS[0])).toEqual([]);
   expect(parseTeamPage(withText(furia, t => t.replaceAll('>Legacy<', '>TBD<')), TEAMS[0])[0].teams).toEqual(['FURIA', 'TBD']);
+});
+const tickerCard = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker-card.json', import.meta.url), 'utf8'));
+test('match-ticker-card layout: short names, stage without series length, confirmed format', async () => {
+  const card = await tickerCard();
+  expect(parseTeamPage(card, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_3', stage: 'Round 3', teams: ['MIBR', 'NIP'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_3',
+    competition: 'PGL Major Singapore 2026 - Round 3', format: 'MD1', date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'NIP'],
+  }]);
+  expect(parseTeamPage(withText(card, t => t.replace('Round 3 - Bo1', 'Round 3')), MIBR_TEAM)[0]).toMatchObject({ competition: 'PGL Major Singapore 2026 - Round 3', format: '' });
+  expect(() => parseTeamPage(withText(card, t => t.replaceAll('1795932000', 'TBD')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(card, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(card, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(card, t => t.replaceAll('>MIBR<', '><')), MIBR_TEAM)).toThrow('Invalid');
+  const placeholder = withText(card, t => t.replace(/<div class="team-shortname">NIP<\/div><div class="team-bracketname">[^<]*<\/div><div class="team-name">[^<]*<\/div>/, 'TBD'));
+  expect(parseTeamPage(placeholder, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  const candidates = ['1795928400', '1795932000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'NIP'], date: parseTimestamp(ts) }));
+  const asTournament = { parse: { ...card.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  expect(resolveFromTournament(asTournament, 'PGL/2026/Singapore/Stage_2', candidates).date.toISOString()).toBe('2026-11-29T06:00:00.000Z');
 });
 test('same match deduplicates but rematches in same competition remain separate', () => {
   expect(processMatches([example, { ...example }, { ...example, matchId: fixtureKey({ tournamentPath: 'x', stage: '', teams: ['MIBR', '9z'] }) }], now)).toHaveLength(2);

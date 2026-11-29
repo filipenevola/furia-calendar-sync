@@ -22,6 +22,24 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+test('match-ticker-card layout: short names, stage without format, fails closed', async () => {
+  const ticker = JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+  const tournamentPath = '/counterstrike/PGL/2026/Singapore/Stage_2#Round_4';
+  expect(parseTeamPage(ticker, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath, stage: 'Round 4', teams: ['MIBR', 'Liquid'] }), url: `https://liquipedia.net${tournamentPath}`,
+    competition: 'PGL Major Singapore 2026 - Round 4', date: new Date('2026-11-30T06:00:00Z'), teams: ['MIBR', 'Liquid'],
+  }]);
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  // A placeholder opponent has no nested name variants; its plain label is kept.
+  const tbd = withText(ticker, t => t.replace(/<a href="\/counterstrike\/Team_Liquid" title="Team Liquid"><div class="team-shortname">.*?<\/a>/, 'TBD'));
+  expect(parseTeamPage(tbd, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+  // The tournament page check reads ticker cards too.
+  const [match] = parseTeamPage(ticker, MIBR_TEAM);
+  const page = { parse: { ...ticker.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  const moved = { ...match, date: new Date(+match.date + 3600000) };
+  expect(resolveFromTournament(page, 'PGL/2026/Singapore/Stage_2', [moved, match])).toBe(match);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

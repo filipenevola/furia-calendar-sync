@@ -57,6 +57,27 @@ test('same match deduplicates but rematches in same competition remain separate'
   expect(() => getMatchUniqueKey({ ...example, source: 'hltv.org' })).toThrow('identity');
   expect(() => processMatches([example, { ...example, date: new Date(+example.date + 60000) }], now)).toThrow();
 });
+// 2026-11-29: Liquipedia replaced the .match-info carousel with .match-ticker-card.
+const PGL = 'PGL/2026/Singapore/Stage_2';
+const tickerPage = async name => JSON.parse(await readFile(new URL(`fixtures/liquipedia-${name}.json`, import.meta.url), 'utf8'));
+test('ticker card layout: bracket names, stage without series format, fragment URL', async () => {
+  const mibr = parseTeamPage(await tickerPage('mibr-ticker'), MIBR_TEAM);
+  expect(mibr).toEqual([{
+    matchId: fixtureKey({ tournamentPath: `/counterstrike/${PGL}#Round_3`, stage: 'Round 3', teams: ['MIBR', 'Ninjas in Pyjamas'] }),
+    url: `https://liquipedia.net/counterstrike/${PGL}#Round_3`, competition: 'PGL Major Singapore 2026 - Round 3',
+    date: new Date('2026-11-29T06:00:00Z'), teams: ['MIBR', 'Ninjas in Pyjamas'],
+  }]);
+  const page = await tickerPage('mibr-ticker');
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replaceAll('>MIBR<', '><')), MIBR_TEAM)).toThrow('Invalid');
+});
+test('ticker card tournament page settles a conflicting derby', async () => {
+  const pgl = await tickerPage('pgl-singapore-2026-stage-2');
+  const candidates = ['1795932000', '1795935600'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Ninjas in Pyjamas'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, PGL, candidates).date.toISOString()).toBe('2026-11-29T06:00:00.000Z');
+  expect(() => resolveFromTournament(pgl, PGL, candidates.map(c => ({ ...c, teams: ['MIBR', 'FURIA'] })))).toThrow('did not settle');
+});
 const fixturePages = async team => fixture(team);
 test('derby listed by both teams becomes one match on the canonical side', async () => {
   const result = await fetchMatches({ now: new Date('2026-10-15T00:00:00Z'), sleep: noSleep, fetchTeam: fixturePages });

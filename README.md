@@ -47,6 +47,9 @@ and has 60/15 minute popup reminders.
   render), the tournament page settles it: the one listed time it confirms wins,
   after one more rate-limited request. See
   [the 2026-10-23 incident](docs/liquipedia-stale-team-page-incident.md).
+- Team and tournament pages are read in both the old `.match-info` and the
+  `.match-ticker-card` layouts. See
+  [the 2026-11-29 incident](docs/liquipedia-match-ticker-card-incident.md).
 - Malformed timestamps, missing sections, other HTTP errors and conflicting data
   the tournament page does not settle fail the run (exit 1); they are not successful empty schedules. Real failures
   post a Slack error that mentions **t3fn** when `T3_SLACK_BOT_USER_ID` is set. t3fn

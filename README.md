@@ -50,7 +50,9 @@ and has 60/15 minute popup reminders.
 - Malformed timestamps, missing sections, other HTTP errors and conflicting data
   the tournament page does not settle fail the run (exit 1); they are not successful empty schedules. Real failures
   post a Slack error that mentions **t3fn** when `T3_SLACK_BOT_USER_ID` is set. t3fn
-  starts a T3 thread on this repository, investigates and opens a fix PR.
+  starts a T3 thread on this repository. The thread first checks `main` and open PRs
+  for an existing fix; otherwise it opens one fix PR and merges it without human
+  review (see [AGENTS.md](AGENTS.md)).
 - An explicit "No upcoming matches" section is a valid empty result.
 - Only future matches are synchronized; live and completed matches are omitted.
 - `lp_<key>` identifies an event across rescheduling. The key hashes the

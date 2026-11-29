@@ -57,23 +57,49 @@ export function parseTeamPage(payload, team) {
   // Liquipedia omits the section when a team has nothing scheduled.
   const heading = $('h2#Upcoming_Matches');
   if (!heading.length) return [];
-  const items = heading.parent().nextAll().find('.carousel-item .match-info');
+  const items = heading.parent().nextAll().find('.carousel-item .match-info, .carousel-item .match-ticker-card');
   if (!items.length) throw new Error(`Unrecognized upcoming section for ${team.name}`);
   return items.toArray().map(el => {
-    const item = $(el);
-    const date = parseTimestamp(item.find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp'));
-    const tournament = item.find('.match-info-tournament-name a').first();
-    const tournamentPath = tournament.attr('href');
-    const stage = clean(item.find('.match-info-stage').text());
-    const competition = [clean(tournament.text()), stage].filter(Boolean).join(' - ');
+    const { timestamp, tournamentPath, tournament, stage, format, teams } = readCard($, el);
+    const date = parseTimestamp(timestamp);
+    const competition = [tournament, stage].filter(Boolean).join(' - ');
     if (!tournamentPath?.startsWith('/counterstrike/') || !competition) throw new Error(`Missing tournament for ${team.name} at ${date.toISOString()}`);
-    // Opponents without a page (TBD, bracket placeholders) keep their exact label.
-    const teams = item.find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()));
     if (teams.length !== 2 || teams.some(t => !t) || !teams.includes(team.name)) {
       throw new Error(`Invalid Liquipedia match for ${team.name} at ${date.toISOString()}`);
     }
-    return { matchId: fixtureKey({ tournamentPath, stage, teams }), url: ORIGIN + tournamentPath, competition, date, teams };
+    return { matchId: fixtureKey({ tournamentPath, stage, teams }), url: ORIGIN + tournamentPath, competition, format, date, teams };
   });
+}
+
+// Liquipedia renders upcoming matches in two layouts. `.match-info` was the only one
+// until 2026-11-29, when the MIBR page switched to `.match-ticker-card`: a header with
+// the stage and best-of ("Round 4 - Bo3") and opponents that carry short, bracket and
+// full names together. Pages migrate one at a time, so both layouts must parse.
+function readCard($, el) {
+  const item = $(el);
+  const timestamp = item.find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp');
+  if (!item.hasClass('match-ticker-card')) {
+    const tournament = item.find('.match-info-tournament-name a').first();
+    return {
+      timestamp, tournamentPath: tournament.attr('href'), tournament: clean(tournament.text()),
+      stage: clean(item.find('.match-info-stage').text()), format: '',
+      // Opponents without a page (TBD, bracket placeholders) keep their exact label.
+      teams: item.find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text())),
+    };
+  }
+  const tournament = item.find('.match-ticker-card-tournament-name a').first();
+  const header = clean(item.find('.match-ticker-card__header > div').first().text());
+  const bestOf = header.match(/^(.*?)\s*-?\s*\bBo(\d)$/i);
+  return {
+    timestamp, tournamentPath: tournament.attr('href'), tournament: clean(tournament.text()),
+    stage: bestOf ? bestOf[1] : header, format: bestOf ? `MD${bestOf[2]}` : '',
+    // The short name is what the old layout showed and what TEAMS uses. Placeholders
+    // without a team template have only the plain label.
+    teams: item.find('.match-ticker-card__opponent').toArray().map(o => {
+      const short = $(o).find('.team-shortname').first();
+      return clean((short.length ? short : $(o).find('.name').first()).text());
+    }),
+  };
 }
 
 // Team pages are cached renders of match data and can lag a reschedule (2026-10-23:
@@ -86,10 +112,10 @@ export function resolveFromTournament(payload, pagePath, candidates) {
   }
   const $ = load(page.text);
   const teams = candidates[0].teams.map(t => t.toLowerCase()).sort().join('|');
-  const listed = new Set($('.match-info').toArray().filter(el => {
-    const names = $(el).find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()).toLowerCase());
+  const listed = new Set($('.match-info, .match-ticker-card').toArray().map(el => readCard($, el)).filter(card => {
+    const names = card.teams.map(t => t.toLowerCase());
     return names.length === 2 && names.sort().join('|') === teams;
-  }).map(el => $(el).find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp')));
+  }).map(card => card.timestamp));
   const confirmed = candidates.filter(c => listed.has(String(c.date.getTime() / 1000)));
   if (confirmed.length !== 1) throw new Error(`Conflicting Liquipedia team pages for ${candidates[0].matchId}; tournament page did not settle it`);
   return confirmed[0];
@@ -174,6 +200,6 @@ export function referenceToMatch(reference) {
   return {
     matchId: reference.matchId, date: reference.date, team: team.name, teamId: null,
     opponent, opponentId: null, competition: reference.competition,
-    format: '', location: '', broadcast: '', source: 'liquipedia.net', url: reference.url,
+    format: reference.format ?? '', location: '', broadcast: '', source: 'liquipedia.net', url: reference.url,
   };
 }

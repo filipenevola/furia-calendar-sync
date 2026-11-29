@@ -22,6 +22,28 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+// 2026-11-29: Liquipedia switched the ticker to .match-ticker-card and MIBR's sync failed.
+const tickerCard = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker-card.json', import.meta.url), 'utf8'));
+test('ticker-card layout: short names, stage without format, same fields as before', async () => {
+  const card = await tickerCard();
+  expect(parseTeamPage(card, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_4', stage: 'Round 4', teams: ['MIBR', 'Liquid'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_4',
+    competition: 'PGL Major Singapore 2026 - Round 4', date: new Date('2026-11-30T06:00:00Z'), teams: ['MIBR', 'Liquid'],
+  }]);
+  // A Bo1 -> Bo3 edit keeps the fixture key.
+  expect(parseTeamPage(withText(card, t => t.replace('Round 4 - Bo3', 'Round 4 - Bo1')), MIBR_TEAM)[0].matchId).toBe(parseTeamPage(card, MIBR_TEAM)[0].matchId);
+  expect(() => parseTeamPage(withText(card, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(card, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  const tbd = withText(card, t => t.replace(/<span class="name[^"]*"[^>]*><a href="\/counterstrike\/Team_Liquid".*?<\/span>/, '<span class="name"><abbr title="To Be Determined">TBD</abbr></span>'));
+  expect(parseTeamPage(tbd, MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+});
+test('ticker-card tournament pages settle conflicting team pages', async () => {
+  const card = await tickerCard();
+  const page = { parse: { ...card.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  const candidates = ['1796018400', '1796022000'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Liquid'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(page, 'PGL/2026/Singapore/Stage_2', candidates).date.toISOString()).toBe('2026-11-30T06:00:00.000Z');
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

@@ -16,6 +16,13 @@ export const PARSE_INTERVAL_MS = 31000;
 // Pause before the single retry of a page Liquipedia rate-limited or blocked.
 export const BLOCK_RETRY_DELAY_MS = 60000;
 const clean = value => value.replace(/\s+/g, ' ').trim();
+// Liquipedia renders matches in two layouts. The older .match-info card and, since
+// 2026-11 on team pages, the .match-ticker-card (tournament link in its own row, stage
+// and format in the header, each name as short/bracket/full variants).
+const MATCH = '.match-info, .match-ticker-card';
+const opponentNames = ($, el) => $(el).find('.match-info-opponent-row .name, .match-ticker-card__opponent .name').toArray()
+  .map(n => clean($(n).find('.team-name').first().text() || $(n).text()));
+const matchTimestamp = ($, el) => $(el).find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp');
 
 // A rate limit or block is not data: callers skip the run with no Calendar access.
 export class SourceBlockedError extends Error {
@@ -57,18 +64,19 @@ export function parseTeamPage(payload, team) {
   // Liquipedia omits the section when a team has nothing scheduled.
   const heading = $('h2#Upcoming_Matches');
   if (!heading.length) return [];
-  const items = heading.parent().nextAll().find('.carousel-item .match-info');
+  const items = heading.parent().nextAll().find('.carousel-item').find(MATCH);
   if (!items.length) throw new Error(`Unrecognized upcoming section for ${team.name}`);
   return items.toArray().map(el => {
     const item = $(el);
-    const date = parseTimestamp(item.find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp'));
-    const tournament = item.find('.match-info-tournament-name a').first();
+    const date = parseTimestamp(matchTimestamp($, el));
+    const tournament = item.find('.match-info-tournament-name a, .match-ticker-card-tournament-name a').first();
     const tournamentPath = tournament.attr('href');
-    const stage = clean(item.find('.match-info-stage').text());
+    // The ticker header reads "Round 3 - Bo1"; the format is not part of the stage.
+    const stage = clean(item.find('.match-info-stage, .match-ticker-card__header > div').first().text()).replace(/(^|\s*-\s*)Bo\d+$/i, '');
     const competition = [clean(tournament.text()), stage].filter(Boolean).join(' - ');
     if (!tournamentPath?.startsWith('/counterstrike/') || !competition) throw new Error(`Missing tournament for ${team.name} at ${date.toISOString()}`);
     // Opponents without a page (TBD, bracket placeholders) keep their exact label.
-    const teams = item.find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()));
+    const teams = opponentNames($, el);
     if (teams.length !== 2 || teams.some(t => !t) || !teams.includes(team.name)) {
       throw new Error(`Invalid Liquipedia match for ${team.name} at ${date.toISOString()}`);
     }
@@ -86,10 +94,10 @@ export function resolveFromTournament(payload, pagePath, candidates) {
   }
   const $ = load(page.text);
   const teams = candidates[0].teams.map(t => t.toLowerCase()).sort().join('|');
-  const listed = new Set($('.match-info').toArray().filter(el => {
-    const names = $(el).find('.match-info-opponent-row .name').toArray().map(n => clean($(n).text()).toLowerCase());
+  const listed = new Set($(MATCH).toArray().filter(el => {
+    const names = opponentNames($, el).map(n => n.toLowerCase());
     return names.length === 2 && names.sort().join('|') === teams;
-  }).map(el => $(el).find('.match-info-countdown .timer-object[data-timestamp]').first().attr('data-timestamp')));
+  }).map(el => matchTimestamp($, el)));
   const confirmed = candidates.filter(c => listed.has(String(c.date.getTime() / 1000)));
   if (confirmed.length !== 1) throw new Error(`Conflicting Liquipedia team pages for ${candidates[0].matchId}; tournament page did not settle it`);
   return confirmed[0];

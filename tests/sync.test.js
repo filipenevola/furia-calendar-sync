@@ -22,6 +22,29 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+const ticker = async () => JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+test('match-ticker-card layout: short names, stage without series format, same key fields', async () => {
+  const page = await ticker();
+  expect(parseTeamPage(page, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_4', stage: 'Round 4', teams: ['MIBR', 'Liquid'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_4',
+    competition: 'PGL Major Singapore 2026 - Round 4', date: new Date('2026-11-30T06:00:00Z'), teams: ['MIBR', 'Liquid'],
+  }]);
+  // A header with only the format has no stage; the tournament name still identifies it.
+  expect(parseTeamPage(withText(page, t => t.replace('Round 4 - Bo3', 'Bo3')), MIBR_TEAM)[0].competition).toBe('PGL Major Singapore 2026');
+  // A ticker card without short names falls back to the name label.
+  expect(parseTeamPage(withText(page, t => t.replaceAll(/<div class="team-(bracketname|name)">[^<]*<\/div>/g, '').replaceAll(/<div class="team-shortname">([^<]*)<\/div>/g, '$1')), MIBR_TEAM)[0].teams).toEqual(['MIBR', 'Liquid']);
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="match-ticker-card"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+});
+test('a tournament page in the ticker layout settles a conflict', async () => {
+  const page = await ticker();
+  const path = 'PGL/2026/Singapore/Stage_2';
+  const [listed] = parseTeamPage(page, MIBR_TEAM);
+  const tournament = { parse: { ...page.parse, title: 'PGL/2026/Singapore/Stage 2' } };
+  const stale = { ...listed, date: new Date(+listed.date - 3600000) };
+  expect(resolveFromTournament(tournament, path, [stale, listed])).toBe(listed);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

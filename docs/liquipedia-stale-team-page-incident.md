@@ -27,7 +27,7 @@ a skipped run, but that leaves every team unsynced for as long as the cache stay
 
 The tournament page owns the match. On a disagreement, `fetchMatches` waits
 `PARSE_INTERVAL_MS`, fetches that one tournament page and keeps the listed time it
-confirms (a `.match-info` with the same two opponents). If it confirms neither time
+confirms (a `.match-info` or `.match-ticker-card` with the same two opponents). If it confirms neither time
 or both, the run still fails closed. Agreeing pages never cause an extra request.
 
 ## Proof

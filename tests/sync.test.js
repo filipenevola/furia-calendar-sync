@@ -327,3 +327,24 @@ test('adopted HLTV event is rewritten with the Liquipedia key; the next run is a
   expect((await syncMatchesToCalendar([example], { calendar })).migrated).toBe(0);
   expect(inserts).toBe(0); expect(items).toHaveLength(1);
 });
+// 2026-11-29: Liquipedia replaced the vertical match-info card with the match-ticker card.
+const capture = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+const PGL = 'PGL/2026/Singapore/Stage_2';
+test('match-ticker team page: bracket names, stage without format, same timestamp rules', async () => {
+  const mibr = await capture('liquipedia-mibr-2026-11');
+  expect(parseTeamPage(mibr, MIBR_TEAM)).toEqual([{
+    matchId: fixtureKey({ tournamentPath: `/counterstrike/${PGL}#Round_4`, stage: 'Round 4', teams: ['MIBR', 'Team Liquid'] }),
+    url: `https://liquipedia.net/counterstrike/${PGL}#Round_4`, competition: 'PGL Major Singapore 2026 - Round 4',
+    date: new Date('2026-11-30T06:00:00Z'), teams: ['MIBR', 'Team Liquid'],
+  }]);
+  expect(() => parseTeamPage(withText(mibr, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(mibr, t => t.replaceAll('1796018400', 'TBD')), MIBR_TEAM)).toThrow('timestamp');
+  expect(() => parseTeamPage(withText(mibr, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(mibr, t => t.replaceAll('>Team Liquid<', '><')), MIBR_TEAM)).toThrow('Invalid');
+});
+test('match-ticker tournament page settles conflicting team pages', async () => {
+  const pgl = await capture('liquipedia-pgl-singapore-2026-stage-2');
+  const candidates = ['1796014800', '1796018400'].map(ts => ({ matchId: 'x', teams: ['MIBR', 'Team Liquid'], date: parseTimestamp(ts) }));
+  expect(resolveFromTournament(pgl, PGL, candidates).date.toISOString()).toBe('2026-11-30T06:00:00.000Z');
+  expect(() => resolveFromTournament(pgl, PGL, candidates.map(c => ({ ...c, teams: ['MIBR', 'FURIA'] })))).toThrow('did not settle');
+});

@@ -23,9 +23,10 @@ UTC instants with `CALENDAR_TIME_ZONE` (default `America/Campo_Grande`) for disp
 Example: `2026-09-09T06:00:00Z` is **02:00 in Campo Grande**, not 03:00.
 The calendar viewer may display the event in their own selected timezone.
 
-Liquipedia's upcoming list has no format, venue or streams, so **they are
-omitted** rather than guessed. Event duration is an estimated two hours, not
-a guaranteed finish time. Each event links to the Liquipedia tournament section
+Liquipedia's upcoming list has no venue or streams, so **they are omitted**
+rather than guessed. The format (MD1/MD3/MD5) is used only when a match card
+states it ("Bo3"). Event duration is estimated from it (two hours by default),
+not a guaranteed finish time. Each event links to the Liquipedia tournament section
 and has 60/15 minute popup reminders.
 
 ## Safety and identity

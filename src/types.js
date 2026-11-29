@@ -7,7 +7,7 @@
  * @property {string} opponent - Team name or exact placeholder label (TBD).
  * @property {null} opponentId
  * @property {string} competition
- * @property {string} format - Empty unless confirmed; never infer BO3/BO5.
+ * @property {string} format - MD<n> from the card's "Bo<n>" label; empty unless the source states it, never inferred.
  * @property {string} location - Empty unless confirmed.
  * @property {string} source - liquipedia.net
  * @property {string} url - Liquipedia tournament section for user reference.

@@ -22,6 +22,20 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+test('match-ticker-card layout (2026-11): bracket names, stage without format, tournament settles', async () => {
+  const ticker = JSON.parse(await readFile(new URL('fixtures/liquipedia-mibr-ticker.json', import.meta.url), 'utf8'));
+  const rows = parseTeamPage(ticker, MIBR_TEAM);
+  expect(rows).toEqual([{
+    matchId: fixtureKey({ tournamentPath: '/counterstrike/PGL/2026/Singapore/Stage_2#Round_4', stage: 'Round 4', teams: ['MIBR', 'Team Liquid'] }),
+    url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore/Stage_2#Round_4',
+    competition: 'PGL Major Singapore 2026 - Round 4', date: new Date('2026-11-30T06:00:00Z'), teams: ['MIBR', 'Team Liquid'],
+  }]);
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(ticker, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  // Tournament pages use the same cards; a moved card is not confirmed.
+  const tournament = { parse: { title: 'PGL/2026/Singapore/Stage 2', text: ticker.parse.text } };
+  expect(resolveFromTournament(tournament, 'PGL/2026/Singapore/Stage_2', [{ ...rows[0], date: new Date(0) }, rows[0]])).toBe(rows[0]);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();

@@ -22,6 +22,31 @@ test('captured team pages: UTC seconds, tournament, stage and one derby key', as
   const mibr = parseTeamPage(await fixture(MIBR_TEAM), MIBR_TEAM);
   expect(mibr[0]).toMatchObject({ teams: ['MIBR', 'BC.Game'], competition: 'Stake Pulse Beat III - Group D - Opening Matches' });
 });
+const capture = async name => JSON.parse(await readFile(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
+const PGL = 'PGL/2026/Singapore/Stage_2';
+// 2026-11-29: MIBR's page switched to match-ticker-card and the job failed with
+// "Unrecognized upcoming section for MIBR".
+test('ticker card layout: short opponent label, stage without series length', async () => {
+  const page = await capture('liquipedia-mibr-ticker-card');
+  const [match, ...rest] = parseTeamPage(page, MIBR_TEAM);
+  expect(rest).toEqual([]);
+  expect(match).toEqual({
+    matchId: fixtureKey({ tournamentPath: `/counterstrike/${PGL}#Round_4`, stage: 'Round 4', teams: ['MIBR', 'Liquid'] }),
+    url: `https://liquipedia.net/counterstrike/${PGL}#Round_4`, competition: 'PGL Major Singapore 2026 - Round 4',
+    date: new Date('2026-11-30T06:00:00Z'), teams: ['MIBR', 'Liquid'],
+  });
+  expect(parseTeamPage(withText(page, t => t.replace('- Bo3', '- Bo5')), MIBR_TEAM)[0].matchId).toBe(match.matchId);
+  expect(() => parseTeamPage(withText(page, t => t.replace('class="carousel-item"', 'class="changed"')), MIBR_TEAM)).toThrow('Unrecognized');
+  expect(() => parseTeamPage(withText(page, t => t.replace('match-ticker-card-tournament-name', 'changed')), MIBR_TEAM)).toThrow('tournament');
+  expect(() => parseTeamPage(withText(page, t => t.replace('1796018400" data-format', 'TBD" data-format')), MIBR_TEAM)).toThrow('timestamp');
+  const tbd = t => t.replace(/<div class="team-shortname">Liquid<\/div>.*?<div class="team-name">Team Liquid<\/div>/, 'TBD');
+  expect(parseTeamPage(withText(page, tbd), MIBR_TEAM)[0].teams).toEqual(['MIBR', 'TBD']);
+});
+test('ticker card tournament page settles a conflicting time', async () => {
+  const [listed] = parseTeamPage(await capture('liquipedia-mibr-ticker-card'), MIBR_TEAM);
+  const stale = { ...listed, date: new Date(+listed.date - 3600000) };
+  expect(resolveFromTournament(await capture('liquipedia-pgl-singapore-2026-stage-2'), PGL, [stale, listed])).toBe(listed);
+});
 test('timestamp is UTC seconds; never interpret human text or milliseconds', () => {
   expect(parseTimestamp('1788933600').toISOString()).toBe('2026-09-09T06:00:00.000Z');
   for (const bad of ['', '1788933600000', '09/09/2026', 'NaN', '-178893360', '9999999999']) expect(() => parseTimestamp(bad)).toThrow();
